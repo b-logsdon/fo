@@ -1,0 +1,152 @@
+
+========== 0. exFAT image for the bare drive ==========
+usb-fat backing: exfat
+
+========== 1. catalog with a layout column; usb-fat is bare, usb-blue browsable ==========
+$ fo new-catalog /tmp/fo-bare-demo/laptop/catalog laptop
+$ fo new-project /tmp/fo-bare-demo/laptop/catalog notes
+$ fo new-project /tmp/fo-bare-demo/laptop/catalog photos
+$ fo new-project /tmp/fo-bare-demo/laptop/catalog passwords --private
+$ fo save /tmp/fo-bare-demo/laptop/catalog initial content
+$ fo apply /tmp/fo-bare-demo/laptop/catalog
+# name	group	wanted	layout
+laptop	client	not largerthan=5MB	browsable
+server	backup	standard	browsable
+usb-blue	backup	standard	browsable
+usb-fat	backup	standard	bare
+newbox	client	standard	browsable
+
+========== 2. usb-fat joins as a BARE location on exFAT; usb-blue as browsable ==========
+$ fo join /tmp/fo-bare-demo/usb-fat-mnt/catalog.git usb-fat /tmp/fo-bare-demo/laptop/catalog laptop --drive
+  Detected a filesystem without fifo support.
+  Disabling ssh connection caching.
+  Detected a crippled filesystem.
+$ fo apply /tmp/fo-bare-demo/usb-fat-mnt/catalog.git
+fo: install notes (from laptop)
+  Detected a filesystem without fifo support.
+  Disabling ssh connection caching.
+  Detected a crippled filesystem.
+fo: install photos (from laptop)
+  Detected a filesystem without fifo support.
+  Disabling ssh connection caching.
+  Detected a crippled filesystem.
+fo: install passwords (from laptop)
+  Detected a filesystem without fifo support.
+  Disabling ssh connection caching.
+  Detected a crippled filesystem.
+$ fo join /tmp/fo-bare-demo/usb-blue/catalog usb-blue /tmp/fo-bare-demo/laptop/catalog laptop --drive
+$ fo apply /tmp/fo-bare-demo/usb-blue/catalog
+fo: install notes (from laptop)
+fo: install photos (from laptop)
+usb-fat top level: .location-id catalog.git projects 
+usb-fat projects:  notes.git passwords.git photos.git 
+usb-fat catalog is bare: true  photos bare: true
+usb-fat annex.crippledfilesystem: true
+
+========== 3. each file stored once on the bare exFAT drive ==========
+photos annexed content on laptop originally: 24.0 MiB (3 x 8 MiB)
+usb-fat photos annex objects: 24.0 MiB
+usb-fat whole photos repo:    24.0 MiB
+usb-fat whole drive:          24.2 MiB   files: 361
+used on fs: 46144K
+usb-blue (browsable, ext4-like) photos: objects 24.0 MiB, worktree entries are symlinks: 3
+
+========== 4. laptop and server attach both drives; server joins from the BARE drive ==========
+$ fo attach-drive /tmp/fo-bare-demo/laptop/catalog /tmp/fo-bare-demo/usb-fat-mnt
+usb-fat
+$ fo attach-drive /tmp/fo-bare-demo/laptop/catalog /tmp/fo-bare-demo/usb-blue
+usb-blue
+$ fo join /tmp/fo-bare-demo/server/catalog server /tmp/fo-bare-demo/usb-fat-mnt/catalog.git usb-fat
+$ fo apply /tmp/fo-bare-demo/server/catalog --from usb-fat
+fo: install notes (from usb-fat)
+fo: install photos (from usb-fat)
+server photos remotes: usb-fat 
+server photos content from bare drive: 3 of 3
+img1 identical
+$ fo attach /tmp/fo-bare-demo/server/catalog laptop /tmp/fo-bare-demo/laptop/catalog
+$ fo attach-drive /tmp/fo-bare-demo/server/catalog /tmp/fo-bare-demo/usb-blue
+usb-blue
+
+========== 5. edit on laptop -> bare drive -> server (pull from bare) ==========
+$ fo save-project /tmp/fo-bare-demo/laptop/catalog notes notes: from laptop
+$ fo push /tmp/fo-bare-demo/laptop/catalog usb-fat
+bare drive notes HEAD: 35f97ca notes: from laptop
+$ fo pull /tmp/fo-bare-demo/server/catalog usb-fat
+server notes: - from laptop
+
+========== 6. edit on server -> browsable usb-blue -> laptop; and server -> bare ==========
+$ fo save /tmp/fo-bare-demo/server/catalog server: note + img4
+$ fo push /tmp/fo-bare-demo/server/catalog usb-blue
+$ fo push /tmp/fo-bare-demo/server/catalog usb-fat
+$ fo pull /tmp/fo-bare-demo/laptop/catalog usb-blue
+laptop notes: - from server
+img4 copies: whereis img4.jpg (2 copies) 
+  	3033f8e8-63d4-4707-a02e-53b6ff1a2f09 -- server
+  	5febf2a4-3ae7-4424-886e-3aca363a98a6 -- [usb-blue]
+ok
+bare drive: catalog main 04e2d8d == server catalog 04e2d8d
+
+========== 7. diverged catalog pushed to a bare drive is refused (no worktree to merge in) ==========
+$ fo save /tmp/fo-bare-demo/server/catalog server repin
+$ fo push /tmp/fo-bare-demo/server/catalog usb-fat
+$ fo save /tmp/fo-bare-demo/laptop/catalog laptop repin
+$ fo push /tmp/fo-bare-demo/laptop/catalog usb-fat
+fo: skip /notes: usb-fat is ahead (pull first)
+fo: skip : diverged from usb-fat (pull and merge first)
+rc=1  -> fix: fo sync (pull from usb-fat first, merge, push)
+$ fo sync /tmp/fo-bare-demo/laptop/catalog usb-fat
+rc=0
+
+========== 8. a browsable newbox joins from the bare drive and installs notes ==========
+$ fo join /tmp/fo-bare-demo/newbox/catalog newbox /tmp/fo-bare-demo/usb-fat-mnt/catalog.git usb-fat
+$ fo apply /tmp/fo-bare-demo/newbox/catalog --from usb-fat
+fo: install notes (from usb-fat)
+newbox notes: ## master...usb-fat/master
+$ fo pull /tmp/fo-bare-demo/newbox/catalog usb-fat
+newbox notes after pull: ## master...usb-fat/master
+
+========== 9. report counts the bare copy ==========
+$ fo fetch /tmp/fo-bare-demo/laptop/catalog server
+$ fo fetch /tmp/fo-bare-demo/laptop/catalog usb-blue
+$ fo fetch /tmp/fo-bare-demo/laptop/catalog usb-fat
+$ fo apply /tmp/fo-bare-demo/laptop/catalog
+laptop holds 0 of 4 photos
+$ fo report /tmp/fo-bare-demo/laptop/catalog
+report from laptop, 2026-12-18T15:52:48Z   numcopies=2
+legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
+PROJECT    HEAD      PINNED    DATE        LOCATIONS
+notes      82bf93a5  82bf93a5  2026-12-18   laptop+ server? usb-blue? usb-fat+
+photos     108ad3ec  108ad3ec  2026-12-18   laptop+ server? usb-blue? usb-fat+
+passwords  a1150fcd  a1150fcd  2026-12-18   laptop+ usb-fat+
+-- report run ON the bare drive itself:
+$ fo report /tmp/fo-bare-demo/usb-fat-mnt/catalog.git
+report from usb-fat, 2026-12-18T15:52:49Z   numcopies=2
+legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
+PROJECT    HEAD      PINNED    DATE        LOCATIONS
+notes      82bf93a5  82bf93a5  2026-12-18   laptop? server? usb-blue? usb-fat+
+photos     108ad3ec  108ad3ec  2026-12-18   laptop? server? usb-blue? usb-fat+
+passwords  a1150fcd  a1150fcd  2026-12-18   laptop? usb-fat+
+
+========== 10. server is lost: copies still counted on bare + browsable drives ==========
+$ fo lost /tmp/fo-bare-demo/laptop/catalog server
+fo: marked server dead in /tmp/fo-bare-demo/laptop/catalog
+fo: marked server dead in notes
+fo: marked server dead in photos
+$ fo report /tmp/fo-bare-demo/laptop/catalog
+report from laptop, 2026-12-18T15:52:50Z   numcopies=2
+legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
+PROJECT    HEAD      PINNED    DATE        LOCATIONS
+notes      82bf93a5  82bf93a5  2026-12-18   laptop+ server! usb-blue? usb-fat+
+photos     108ad3ec  108ad3ec  2026-12-18   laptop+ server! usb-blue? usb-fat+
+passwords  a1150fcd  a1150fcd  2026-12-18   laptop+ usb-fat+
+whereis img1.jpg (2 copies) 
+  	5febf2a4-3ae7-4424-886e-3aca363a98a6 -- [usb-blue]
+  	b8045d4a-81dd-4606-8552-13fdfc08fc8e -- [usb-fat]
+ok
+
+========== 11. guard: fetch/pull/push refuse to run on a bare location ==========
+$ fo pull /tmp/fo-bare-demo/usb-fat-mnt/catalog.git laptop
+fo: /tmp/fo-bare-demo/usb-fat-mnt/catalog.git is a bare location; run this from a browsable peer instead
+rc=1
+
+========== done ==========

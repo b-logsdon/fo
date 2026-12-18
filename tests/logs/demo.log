@@ -1,0 +1,230 @@
+
+========== 0. exFAT stand-in for a flash drive ==========
+usb-fat backing: exfat
+/dev/loop0 on /tmp/fo-demo/usb-fat-mnt type fuseblk (rw,nosuid,nodev,relatime,user_id=0,group_id=0,default_permissions,allow_other,blksize=4096)
+
+========== 1. catalog + 4 projects on the laptop ==========
+$ fo new-catalog /tmp/fo-demo/laptop/catalog laptop
+$ fo new-project /tmp/fo-demo/laptop/catalog notes
+$ fo new-project /tmp/fo-demo/laptop/catalog photos
+$ fo new-project /tmp/fo-demo/laptop/catalog thesis
+$ fo new-project /tmp/fo-demo/laptop/catalog passwords --private
+$ fo save /tmp/fo-demo/laptop/catalog initial content
+$ fo apply /tmp/fo-demo/laptop/catalog
+-- annexed vs git (passwords must be all-git):
+notes: annexed=0 git=4
+photos: annexed=3 git=7
+thesis: annexed=1 git=5
+passwords: annexed=0 git=6
+# name	group	wanted
+laptop	client	not largerthan=5MB
+server	backup	standard
+usb-blue	backup	standard
+usb-fat	backup	standard
+# project	locations
+notes	laptop,server,usb-blue,usb-fat
+photos	laptop,server,usb-blue,usb-fat
+thesis	laptop,server,usb-fat
+passwords	laptop,usb-blue
+
+========== 2. other locations join and install only their placement ==========
+$ fo join /tmp/fo-demo/server/catalog server /tmp/fo-demo/laptop/catalog laptop
+$ fo join /tmp/fo-demo/usb-blue/catalog usb-blue /tmp/fo-demo/laptop/catalog laptop --drive
+$ fo join /tmp/fo-demo/usb-fat-mnt/catalog usb-fat /tmp/fo-demo/laptop/catalog laptop --drive
+$ fo apply /tmp/fo-demo/server/catalog
+fo: install notes (from laptop)
+fo: install photos (from laptop)
+fo: install thesis (from laptop)
+$ fo apply /tmp/fo-demo/usb-blue/catalog
+fo: install notes (from laptop)
+fo: install photos (from laptop)
+fo: install passwords (from laptop)
+$ fo apply /tmp/fo-demo/usb-fat-mnt/catalog
+fo: install notes (from laptop)
+fo: install photos (from laptop)
+fo: install thesis (from laptop)
+$ fo attach /tmp/fo-demo/laptop/catalog server /tmp/fo-demo/server/catalog
+$ fo attach-drive /tmp/fo-demo/laptop/catalog /tmp/fo-demo/usb-blue
+usb-blue
+$ fo attach-drive /tmp/fo-demo/laptop/catalog /tmp/fo-demo/usb-fat-mnt
+usb-fat
+$ fo attach /tmp/fo-demo/server/catalog usb-fat /tmp/fo-demo/usb-fat-mnt/catalog
+server: notes photos thesis 
+usb-blue: notes photos passwords 
+usb-fat: notes photos thesis 
+.location-id files:
+usb-blue
+usb-fat
+usb-fat branch: adjusted/master(unlocked)  crippledfs=true
+$ fo fetch /tmp/fo-demo/laptop/catalog server
+$ fo fetch /tmp/fo-demo/laptop/catalog usb-blue
+$ fo fetch /tmp/fo-demo/laptop/catalog usb-fat
+
+========== 2b. laptop now drops big photos (client wants not largerthan=5MB; 3 other copies exist) ==========
+$ fo apply /tmp/fo-demo/laptop/catalog
+photos content on laptop: 0 of 3
+$ fo report /tmp/fo-demo/laptop/catalog
+report from laptop, 2026-12-18T15:49:36Z   numcopies=2
+legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
+PROJECT    HEAD      PINNED    DATE        LOCATIONS
+notes      01c5bf7a  01c5bf7a  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
+photos     3dec48fa  3dec48fa  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
+thesis     1ed2b8aa  1ed2b8aa  2026-12-18   laptop+ server+ usb-fat+
+passwords  539f48a9  539f48a9  2026-12-18   laptop+ usb-blue+
+
+========== 3. eager pinning: edit on laptop, propagate everywhere (datalad save -r each time) ==========
+$ fo save /tmp/fo-demo/laptop/catalog notes: item 1
+$ fo save /tmp/fo-demo/laptop/catalog notes: item 2
+$ fo save /tmp/fo-demo/laptop/catalog notes: item 3
+3 project commits -> 3 catalog commits on the laptop
+$ fo sync /tmp/fo-demo/laptop/catalog usb-blue
+$ fo sync /tmp/fo-demo/laptop/catalog usb-fat
+$ fo pull /tmp/fo-demo/server/catalog laptop
+server notes:
+# Notes
+- item 1
+- item 2
+- item 3
+server catalog status:
+
+========== 4. concurrent edits to DIFFERENT projects at two locations ==========
+$ fo save /tmp/fo-demo/server/catalog thesis: intro (server)
+$ fo save /tmp/fo-demo/laptop/catalog notes: eggs (laptop)
+$ fo push /tmp/fo-demo/server/catalog usb-fat
+-- laptop push to usb-fat is rejected (catalog diverged):
+$ fo push /tmp/fo-demo/laptop/catalog usb-fat
+fo: skip /thesis: usb-fat is ahead (pull first)
+fo: skip : diverged from usb-fat (pull and merge first)
+rc=1
+-- laptop sync = ff-pull projects + merge catalog, then push:
+$ fo sync /tmp/fo-demo/laptop/catalog usb-fat
+rc=0
+*   c1e5ed9 Merge remote-tracking branch 'usb-fat/master'
+|\  
+| * f9d3784 thesis: intro (server)
+* | 445067d notes: eggs (laptop)
+|/  
+* 2d658e2 notes: item 3
+* ddf0899 notes: item 2
+
+========== 5. same project edited in sequence at two places, catalogs not synced in between ==========
+$ fo pull /tmp/fo-demo/server/catalog usb-fat
+$ fo save /tmp/fo-demo/server/catalog notes: bread (server)
+$ fo save /tmp/fo-demo/laptop/catalog photos: readme (laptop)
+$ fo sync /tmp/fo-demo/server/catalog usb-fat
+$ fo sync /tmp/fo-demo/laptop/catalog usb-fat
+laptop catalog pins notes at: c0da552f  notes HEAD: c0da552f
+(git fast-forwarded the gitlink in the catalog merge; no conflict)
+*   cf39c30 Merge remote-tracking branch 'usb-fat/master'
+|\  
+| * 3cf6425 notes: bread (server)
+* | 4dbee45 photos: readme (laptop)
+|/  
+*   c1e5ed9 Merge remote-tracking branch 'usb-fat/master'
+|\  
+| * f9d3784 thesis: intro (server)
+* | 445067d notes: eggs (laptop)
+|/  
+
+========== 6. a project that really diverged: ff-only refuses, nothing is merged ==========
+$ fo save-project /tmp/fo-demo/laptop/catalog notes notes: list (laptop)
+$ fo save-project /tmp/fo-demo/server/catalog notes notes: list (server)
+$ fo push /tmp/fo-demo/server/catalog usb-fat
+fo: skip /photos: usb-fat is ahead (pull first)
+fo: skip : usb-fat is ahead (pull first)
+$ fo pull /tmp/fo-demo/laptop/catalog usb-fat
+merge(error): . (dataset) [datalad.runner.exception.CommandError(CommandError: 'git -c diff.ignoreSubmodules=none -c core.quotepath=false merge --ff-only usb-fat/master' failed with exitcode 128 [err: 'hint: Diverging branches can't be fast-forwarded, you need to either:
+fatal: Not possible to fast-forward, aborting.'])]
+update(error): . (dataset) [Update of usb-fat/master failed]
+fo: NOT fast-forward: notes has diverged from usb-fat; merge it by hand
+rc=1
+-- resolve by hand, then continue:
+CONFLICT (add/add): Merge conflict in list.txt
+Automatic merge failed; fix conflicts and then commit the result.
+$ fo save /tmp/fo-demo/laptop/catalog notes: merged
+$ fo sync /tmp/fo-demo/laptop/catalog usb-fat
+$ fo pull /tmp/fo-demo/server/catalog usb-fat
+
+========== 7. churn tally for steps 3-6 (eager pinning) ==========
+project commits made by the user: 10
+catalog commits that came with them: 10 (of which 2 merges)
+
+========== 8. lazy pinning: commit projects only, never re-pin the catalog ==========
+$ fo save-project /tmp/fo-demo/laptop/catalog notes notes: lazy 1
+$ fo save-project /tmp/fo-demo/laptop/catalog notes notes: lazy 2
+$ fo save-project /tmp/fo-demo/laptop/catalog notes notes: lazy 3
+$ fo push /tmp/fo-demo/laptop/catalog usb-fat
+$ fo pull /tmp/fo-demo/server/catalog usb-fat
+catalog commits added: 0;  server notes HEAD == laptop notes HEAD: yes
+but 'datalad status' in the catalog now shows the stale pin:
+ M notes
+-- a brand-new location installs from the stale pin, then one ff-pull brings it current:
+$ fo join /tmp/fo-demo/new/catalog newbox /tmp/fo-demo/laptop/catalog laptop
+$ fo apply /tmp/fo-demo/new/catalog
+fo: install notes (from laptop)
+after install: ## master...laptop/master [behind 3]
+$ fo pull /tmp/fo-demo/new/catalog laptop
+after pull:    ## master...laptop/master
+
+========== 9. drive mount hook: fetch only, worktrees untouched ==========
+$ fo save /tmp/fo-demo/laptop/catalog notes: before mount
+$ fo push /tmp/fo-demo/laptop/catalog usb-blue
+$ fo attach /tmp/fo-demo/server/catalog usb-blue /tmp/fo-demo/usb-blue/catalog
+$ fo mount-hook /tmp/fo-demo/server/catalog /tmp/fo-demo/usb-blue
+fo:   /tmp/fo-demo/server/catalog: 1 new on usb-blue, 0 only here
+fo:   notes: 1 new on usb-blue, 0 only here
+fo: fetched from usb-blue; run 'fo sync /tmp/fo-demo/server/catalog usb-blue' to merge and push
+server notes HEAD unchanged by hook: yes
+server notes: ## master...laptop/master [ahead 8]
+
+========== 10. redundancy report from the laptop ==========
+$ fo fetch /tmp/fo-demo/laptop/catalog server
+$ fo fetch /tmp/fo-demo/laptop/catalog usb-blue
+$ fo fetch /tmp/fo-demo/laptop/catalog usb-fat
+$ fo report /tmp/fo-demo/laptop/catalog
+report from laptop, 2026-12-18T15:51:20Z   numcopies=2
+legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
+PROJECT    HEAD      PINNED    DATE        LOCATIONS
+notes      d0ddbb5c  d0ddbb5c  2026-12-18   laptop+ server? usb-blue+ usb-fat?
+photos     785df678  785df678  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
+thesis     05f6464b  05f6464b  2026-12-18   laptop+ server+ usb-fat+
+passwords  539f48a9  539f48a9  2026-12-18   laptop+ usb-blue+
+
+========== 11. usb-blue is lost ==========
+$ fo lost /tmp/fo-demo/laptop/catalog usb-blue
+fo: marked usb-blue dead in /tmp/fo-demo/laptop/catalog
+fo: marked usb-blue dead in notes
+fo: marked usb-blue dead in photos
+fo: marked usb-blue dead in passwords
+$ fo report /tmp/fo-demo/laptop/catalog
+report from laptop, 2026-12-18T15:51:23Z   numcopies=2
+legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
+PROJECT    HEAD      PINNED    DATE        LOCATIONS
+notes      d0ddbb5c  d0ddbb5c  2026-12-18   laptop+ server? usb-blue! usb-fat?
+photos     785df678  785df678  2026-12-18   laptop+ server+ usb-blue! usb-fat+
+thesis     05f6464b  05f6464b  2026-12-18   laptop+ server+ usb-fat+
+passwords  539f48a9  539f48a9  2026-12-18   laptop+ usb-blue!  !! only 1 live copies of the history
+-- photos content after the loss (numcopies=2 still met by server + usb-fat):
+whereis img1.jpg (2 copies) 
+  	33e0973e-f58b-4bd7-aa67-b68631bb3592 -- [usb-fat]
+  	7d0caa39-b1f8-4891-8b5c-8e4a37539698 -- [server]
+ok
+-- the dead mark travels with the git-annex branch: server sees it after a fetch
+$ fo push /tmp/fo-demo/laptop/catalog server
+$ fo report /tmp/fo-demo/server/catalog
+report from server, 2026-12-18T15:51:28Z   numcopies=2
+legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
+PROJECT    HEAD      PINNED    DATE        LOCATIONS
+notes      d0ddbb5c  d0ddbb5c  2026-12-18   laptop? server+ usb-blue! usb-fat?
+photos     785df678  785df678  2026-12-18   laptop? server+ usb-blue! usb-fat+
+thesis     05f6464b  05f6464b  2026-12-18   laptop? server+ usb-fat+
+passwords  -         539f48a9  -           not installed here; placed at laptop,usb-blue
+
+========== 12. exFAT costs ==========
+files on usb-fat: 825
+photos worktree bytes: 25165946
+photos annex objects:  25165824
+apparent total: 49.0 MiB   used on fs: 94944K
+symlinks: 0
+
+========== done ==========

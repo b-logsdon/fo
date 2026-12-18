@@ -1,0 +1,388 @@
+#!/usr/bin/env bash
+# fo - prototype tooling for a decentralized DataLad file organization.
+#
+# Every location (machine or drive) has its own clone of the `catalog`
+# superdataset. The catalog carries two small config files that drive
+# everything else:
+#
+#   .fo/locations.tsv   name <TAB> annex-group <TAB> wanted-expression <TAB> layout
+#                       layout: browsable (default; worktree, DataLad datasets)
+#                            or bare (git + annex objects only; content stored
+#                            once; meant for FAT/exFAT drives)
+#   .fo/placement.tsv   project-path <TAB> comma-separated location names
+#   .fo/settings        key=value (numcopies=2)
+#
+# Local, per-clone state lives only in .git/config of the local catalog:
+#   fo.location = <this location's name>
+#
+# Sibling names == location names, in every dataset.
+#
+# On-disk layout of a location rooted at R:
+#   browsable: R/catalog/            R/catalog/<project>/
+#   bare:      R/catalog.git/        R/projects/<project>.git/
+# A bare location is passive: other locations push to it and pull from it;
+# run fo on a bare location only for join, apply, report and lost.
+#
+# Usage (CAT is the local catalog path; defaults to $FO_CATALOG or cwd):
+#   fo new-catalog  <path> <location-name>
+#   fo new-project  <cat> <project> [--private]
+#   fo join         <path> <location-name> <source-url> <source-name> [--drive]
+#                   (<path> ends in /catalog, or /catalog.git for a bare layout)
+#   fo apply        <cat> [--from <peer>] [--remove]
+#   fo attach       <cat> <peer-name> <peer-catalog-path>
+#   fo attach-drive <cat> <mountpoint>           (reads .location-id)
+#   fo fetch        <cat> <peer>                 (safe: fetch only, no merge)
+#   fo pull         <cat> <peer>                 (projects ff-only, catalog merge)
+#   fo push         <cat> <peer>                 (git + annexed data it wants)
+#   fo sync         <cat> <peer>                 (pull, then push)
+#   fo mount-hook   <cat> <mountpoint>           (attach-drive + fetch only)
+#   fo save         <cat> <message>              (datalad save -r: re-pins catalog)
+#   fo save-project <cat> <project> <message>    (project only; catalog pin left stale)
+#   fo report       <cat>
+#   fo lost         <cat> <location-name>        (git annex dead everywhere)
+#
+# Nothing here deletes data except `apply --remove`, which uses
+# `datalad drop --what all` and so keeps DataLad's availability checks.
+
+set -euo pipefail
+
+DL="datalad -l warning --report-status failure"
+
+die() { echo "fo: $*" >&2; exit 1; }
+log() { echo "fo: $*" >&2; }
+
+cat_path() { local p=${1:-${FO_CATALOG:-.}}; (cd "$p" && pwd); }
+here_name() { git -C "$1" config --get fo.location || die "$1: fo.location not set (run fo join)"; }
+is_bare() { [ "$(git -C "$1" rev-parse --is-bare-repository 2>/dev/null)" = true ]; }
+fofile() { # fofile <cat> <name>: a .fo/ file from the worktree, or from HEAD if bare
+  if [ -f "$1/.fo/$2" ]; then cat "$1/.fo/$2"; else git -C "$1" show "HEAD:.fo/$2" 2>/dev/null; fi
+}
+setting() { # setting <cat> <key> <default>
+  local v; v=$(fofile "$1" settings | grep -E "^$2=" | tail -1 | cut -d= -f2-) || true
+  echo "${v:-$3}"
+}
+loc_field() { # loc_field <cat> <name> <col>
+  fofile "$1" locations.tsv | awk -F'\t' -v n="$2" -v c="$3" '$1==n {print $c}'
+}
+layout_of() { local l; l=$(loc_field "$1" "$2" 4); echo "${l:-browsable}"
+}
+projects() { fofile "$1" placement.tsv | awk -F'\t' '!/^#/ && NF {print $1}'; }
+holders() { fofile "$1" placement.tsv | awk -F'\t' -v p="$2" '$1==p {print $2}' | tr ',' '\n'; }
+holds() { holders "$1" "$2" | grep -qxF "$3"; }
+# where project <p> lives for the catalog at <cat> (local path or peer URL)
+proj_path() {
+  case $1 in */catalog.git) echo "${1%/catalog.git}/projects/$2.git";; *) echo "$1/$2";; esac
+}
+installed() { local pp; pp=$(proj_path "$1" "$2"); [ -e "$pp/.git" ] || { [ -f "$pp/HEAD" ] && [ -d "$pp/objects" ]; }; }
+# all locally installed datasets: the catalog itself, then installed projects
+local_datasets() {
+  echo "$1"
+  local p; for p in $(projects "$1"); do installed "$1" "$p" && proj_path "$1" "$p"; done
+  return 0
+}
+
+configure_dataset() { # configure_dataset <ds> <cat>
+  local ds=$1 cat=$2 me group wanted n
+  me=$(here_name "$cat")
+  group=$(loc_field "$cat" "$me" 2); wanted=$(loc_field "$cat" "$me" 3)
+  n=$(setting "$cat" numcopies 2)
+  ( cd "$ds"
+    is_bare . || git config receive.denyCurrentBranch updateInstead
+    git annex describe here "$me" >/dev/null
+    [ -n "$group" ] && git annex group here "$group" >/dev/null
+    git annex wanted here "${wanted:-standard}" >/dev/null
+    [ "$(git annex numcopies 2>/dev/null)" = "$n" ] || git annex numcopies "$n" >/dev/null
+  )
+}
+
+cmd_new_catalog() {
+  local path=$1 me=$2
+  $DL create -c text2git "$path"
+  mkdir -p "$path/.fo"
+  printf '# name\tgroup\twanted\n' >"$path/.fo/locations.tsv"
+  printf '# project\tlocations\n' >"$path/.fo/placement.tsv"
+  printf 'numcopies=2\n' >"$path/.fo/settings"
+  git -C "$path" config fo.location "$me"
+  $DL save -d "$path" -m "fo: new catalog"
+}
+
+cmd_new_project() {
+  local cat; cat=$(cat_path "$1"); local p=$2 private=${3:-}
+  $DL create -c text2git -d "$cat" "$cat/$p"
+  if [ "$private" = --private ]; then
+    # password-store style: every file (including binary *.gpg) goes to git,
+    # never to the annex, so the tool's own git workflow keeps working.
+    echo '* annex.largefiles=nothing' >>"$cat/$p/.gitattributes"
+    $DL save -d "$cat/$p" -m "fo: private project, nothing annexed"
+  fi
+  $DL save -d "$cat" -m "fo: register $p"
+}
+
+cmd_join() { # clone a catalog to make a new location
+  local path=$1 me=$2 src=$3 srcname=$4 drive=${5:-} layout
+  layout=$(layout_of "$src" "$me")
+  case $layout:$path in
+    bare:*/catalog.git)
+      git clone -q --bare "$src" "$path"
+      git -C "$path" annex init -q "$me" ;;
+    browsable:*/catalog) $DL clone "$src" "$path" ;;
+    *) die "join: $me has layout $layout; path must end in /catalog.git (bare) or /catalog (browsable)";;
+  esac
+  git -C "$path" config fo.location "$me"
+  # the clone source is just another peer: name it after its location,
+  # never "origin", so sibling names mean the same thing everywhere
+  git -C "$path" remote rename origin "$srcname"
+  [ "$drive" = --drive ] && echo "$me" >"$(dirname "$path")/.location-id"
+  configure_dataset "$path" "$path"
+}
+
+cmd_apply() {
+  local cat; cat=$(cat_path "$1"); shift
+  local from="" remove=""
+  while [ $# -gt 0 ]; do case $1 in
+    --from) from=$2; shift 2;; --remove) remove=1; shift;; *) die "apply: bad arg $1";; esac; done
+  local me p; me=$(here_name "$cat")
+  configure_dataset "$cat" "$cat"
+  for p in $(projects "$cat"); do
+    if holds "$cat" "$p" "$me"; then
+      local src=${from:-$(first_peer "$cat")} pp; pp=$(proj_path "$cat" "$p")
+      if ! installed "$cat" "$p"; then
+        log "install $p (from $src)"
+        local surl; surl=$(git -C "$cat" remote get-url "$src")
+        if is_bare "$cat"; then
+          mkdir -p "$(dirname "$pp")"
+          git clone -q --bare "$(proj_path "$surl" "$p")" "$pp"
+          git -C "$pp" annex init -q "$me"
+        else
+          # tell DataLad where this peer keeps its projects (works for bare peers too)
+          $DL -c "datalad.get.subdataset-source-candidate-100fo=$(proj_path "$surl" "{path}")" \
+            get -n -d "$cat" "$pp"
+        fi
+      fi
+      # DataLad/git name the clone source "origin"; rename it to the location
+      if has_remote "$pp" origin; then
+        if has_remote "$pp" "$src"; then git -C "$pp" remote remove origin
+        else git -C "$pp" remote rename origin "$src"; fi
+      fi
+      configure_dataset "$pp" "$cat"
+      if is_bare "$pp"; then
+        git -C "$pp" fetch -q "$src" 2>/dev/null || true
+        # git-annex refuses --auto in bare repos. A bare location with the
+        # plain "standard" backup wish gets everything; any narrower wanted
+        # expression is honored by peers instead, since `fo push` uses
+        # --data auto-if-wanted, which evaluates this repo's wanted remotely.
+        local w g; w=$(loc_field "$cat" "$me" 3); g=$(loc_field "$cat" "$me" 2)
+        if [ "${w:-standard}" = standard ] && [ "$g" = backup ]; then
+          (cd "$pp" && git annex get --all --from "$src" --quiet ) || log "$p: some content not available from $src"
+        else
+          log "$p: bare + custom wanted; content will arrive via fo push from peers"
+        fi
+      else
+        # fetch whatever this location's preferred content says it wants
+        (cd "$pp" && git annex get --auto ${from:+--from "$from"} --quiet . ) || log "$p: some content not available yet"
+        # and drop what it no longer wants, but only if numcopies allows
+        (cd "$pp" && git annex drop --auto --quiet . ) || true
+      fi
+    elif installed "$cat" "$p"; then
+      if [ -n "$remove" ] && is_bare "$cat"; then
+        log "NOTE: $p not placed here; remove a bare project by hand after checking copies"
+      elif [ -n "$remove" ]; then
+        log "remove $p (not placed here)"
+        $DL drop --what all -d "$cat" "$cat/$p"
+      else
+        log "NOTE: $p is installed here but not placed here (use --remove)"
+      fi
+    fi
+  done
+}
+
+cmd_attach() { # add/refresh sibling <peer> in every local dataset the peer has
+  local cat; cat=$(cat_path "$1"); local peer=$2 ppath; ppath=$(cd "$3" && pwd)
+  local ds rel url
+  for ds in $(local_datasets "$cat"); do
+    if [ "$ds" = "$cat" ]; then url=$ppath
+    else url=$(proj_path "$ppath" "$(basename "${ds%.git}")"); fi
+    [ -e "$url/.git" ] || [ -f "$url/HEAD" ] || continue   # peer doesn't hold this one
+    if git -C "$ds" remote get-url "$peer" >/dev/null 2>&1; then
+      git -C "$ds" remote set-url "$peer" "$url"
+    else
+      git -C "$ds" remote add "$peer" "$url"
+    fi
+  done
+}
+
+cmd_attach_drive() {
+  local cat=$1 mnt=$2 id
+  id=$(tr -d '[:space:]' <"$mnt/.location-id") || die "$mnt has no .location-id"
+  if [ -d "$mnt/catalog.git" ]; then cmd_attach "$cat" "$id" "$mnt/catalog.git"
+  else cmd_attach "$cat" "$id" "$mnt/catalog"; fi
+  echo "$id"
+}
+
+has_remote() { git -C "$1" remote get-url "$2" >/dev/null 2>&1; }
+# branch <ds>: the dataset's real branch name (main, master, ...), with an
+# adjusted-mode HEAD such as adjusted/main(unlocked) mapped back to main
+branch() {
+  local b; b=$(git -C "$1" symbolic-ref -q --short HEAD) || b=main
+  b=${b#adjusted/}; echo "${b%%(*}"
+}
+first_peer() { git -C "$1" config --get "branch.$(branch "$1").remote" || git -C "$1" remote | head -1; }
+bare_guard() { is_bare "$1" && die "$1 is a bare location; run this from a browsable peer instead"; return 0; }
+
+cmd_fetch() { # mount-safe: only fetches, never touches a worktree
+  local cat; cat=$(cat_path "$1"); local peer=$2 ds; bare_guard "$cat"
+  for ds in $(local_datasets "$cat"); do
+    has_remote "$ds" "$peer" || continue
+    $DL update -d "$ds" -s "$peer" --how fetch
+  done
+}
+
+cmd_pull() {
+  # projects: fast-forward only (a diverged project is reported, never merged)
+  # catalog:  real merge. Its only content is gitlinks + .fo/*.tsv; git
+  #           resolves gitlink conflicts by fast-forwarding to the newer
+  #           commit as long as the project histories themselves are linear,
+  #           which the ff-only rule above guarantees. So it is done last.
+  local cat; cat=$(cat_path "$1"); local peer=$2 ds rc=0; bare_guard "$cat"
+  for ds in $(local_datasets "$cat" | tail -n +2); do
+    has_remote "$ds" "$peer" || continue
+    if ! $DL update -d "$ds" -s "$peer" --how ff-only; then
+      log "NOT fast-forward: ${ds#"$cat/"} has diverged from $peer; merge it by hand"; rc=1
+    fi
+  done
+  if has_remote "$cat" "$peer"; then
+    $DL update -d "$cat" -s "$peer" --how merge || { log "catalog merge from $peer failed"; rc=1; }
+  fi
+  return $rc
+}
+
+cmd_sync() { cmd_pull "$1" "$2" && cmd_push "$1" "$2"; }
+
+cmd_mount_hook() { # what a drive-mount trigger may run: attach + fetch, nothing else
+  local cat=$1 mnt=$2 id
+  id=$(cmd_attach_drive "$cat" "$mnt")
+  cmd_fetch "$cat" "$id"
+  local ds a b
+  for ds in $(local_datasets "$cat"); do
+    has_remote "$ds" "$id" || continue
+    local br; br=$(branch "$ds")
+    git -C "$ds" rev-parse -q --verify "refs/remotes/$id/$br" >/dev/null || continue
+    read -r a b < <(git -C "$ds" rev-list --left-right --count "HEAD...refs/remotes/$id/$br")
+    [ "$a$b" = 00 ] || log "  ${ds#"$cat/"}: $b new on $id, $a only here$( [ "$a" -gt 0 ] && [ "$b" -gt 0 ] && echo '  (DIVERGED)')"
+  done
+  log "fetched from $id; run 'fo sync $cat $id' to merge and push"
+}
+
+cmd_push() {
+  local cat; cat=$(cat_path "$1"); local peer=$2 ds rc=0; bare_guard "$cat"
+  # subdatasets first, catalog last, so the catalog never points at a
+  # commit the peer doesn't have
+  for ds in $(local_datasets "$cat" | tac); do
+    has_remote "$ds" "$peer" || continue
+    git -C "$ds" fetch -q "$peer" 2>/dev/null || true
+    local theirs; theirs=$(git -C "$ds" rev-parse -q --verify "refs/remotes/$peer/$(branch "$ds")" 2>/dev/null || true)
+    if [ -n "$theirs" ] && ! git -C "$ds" merge-base --is-ancestor "$theirs" HEAD; then
+      if git -C "$ds" merge-base --is-ancestor HEAD "$theirs"; then
+        log "skip ${ds#"$cat"}: $peer is ahead (pull first)"
+      else
+        log "skip ${ds#"$cat"}: diverged from $peer (pull and merge first)"; rc=1
+      fi
+      # still hand over annexed content and git-annex branch
+      $DL push -d "$ds" --to "$peer" --data auto-if-wanted --force checkdatapresent >/dev/null 2>&1 || true
+      continue
+    fi
+    $DL push -d "$ds" --to "$peer" --data auto-if-wanted || { log "push failed: ${ds#"$cat"}"; rc=1; }
+  done
+  return $rc
+}
+
+cmd_save() { local cat; cat=$(cat_path "$1"); $DL save -r -d "$cat" -m "$2"; }
+# lazy pinning: commit one project without touching the catalog
+cmd_save_project() { local cat; cat=$(cat_path "$1"); $DL save -d "$cat/$2" -m "$3"; }
+
+annex_repos() { # annex_repos <ds>: "uuid<TAB>name<TAB>trust" for every repo git-annex knows
+  # read the git-annex branch logs directly; they are replicated metadata
+  local ds=$1
+  git -C "$ds" cat-file -p git-annex:uuid.log 2>/dev/null | python3 -c '
+import sys, subprocess
+ds = sys.argv[1]
+def log(name):
+    try: return subprocess.run(["git","-C",ds,"cat-file","-p","git-annex:"+name],capture_output=True,text=True).stdout
+    except Exception: return ""
+names = {}
+for line in sys.stdin:
+    parts = line.split()
+    if len(parts) >= 2 and not parts[0].startswith("0000"):
+        names[parts[0]] = parts[1]          # last line wins (newest)
+trust = {}
+for line in log("trust.log").splitlines():
+    parts = line.split()
+    if len(parts) >= 2: trust[parts[0]] = parts[1]
+for u, n in names.items():
+    print(u + "\t" + n + "\t" + {"X":"dead","0":"untrusted","1":"trusted"}.get(trust.get(u,""),"semi"))
+' "$ds"
+}
+
+cmd_report() {
+  local cat; cat=$(cat_path "$1"); local me n p ds head pin date
+  me=$(here_name "$cat"); n=$(setting "$cat" numcopies 2)
+  echo "report from $me, $(date -u +%FT%TZ)   numcopies=$n"
+  echo "legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead"
+  printf '%-10s %-9s %-9s %-11s %s\n' PROJECT HEAD PINNED DATE LOCATIONS
+  for p in $(projects "$cat"); do
+    pin=$(git -C "$cat" ls-tree HEAD "$p" | awk '{print substr($3,1,8)}')
+    if ! installed "$cat" "$p"; then
+      printf '%-10s %-9s %-9s %-11s %s\n' "$p" "-" "$pin" "-" "not installed here; placed at $(holders "$cat" "$p" | paste -sd, -)"
+      continue
+    fi
+    ds=$(proj_path "$cat" "$p")
+    git -C "$ds" annex merge >/dev/null 2>&1 || true   # fold fetched git-annex branches in
+    head=$(git -C "$ds" rev-parse --short=8 HEAD); date=$(git -C "$ds" log -1 --format=%cs HEAD)
+    local locs="" live=0 uuid name trust ref mark
+    while IFS=$'\t' read -r uuid name trust; do
+      if [ "$trust" = dead ]; then locs="$locs $name!"; continue; fi
+      mark="?"
+      if [ "$name" = "$me" ]; then mark="+"
+      elif ref=$(git -C "$ds" rev-parse -q --verify "refs/remotes/$name/$(branch "$ds")^{commit}" 2>/dev/null) &&
+           git -C "$ds" merge-base --is-ancestor HEAD "$ref"; then mark="+"; fi
+      locs="$locs $name$mark"; live=$((live+1))
+    done < <(annex_repos "$ds" | sort -k2)
+    local warn=""
+    [ "$live" -lt "$n" ] && warn="$warn  !! only $live live copies of the history"
+    local lacking
+    lacking=$(git -C "$ds" annex find --branch="$(branch "$ds")" --lackingcopies=1 2>/dev/null | wc -l)
+    [ "$lacking" -gt 0 ] && warn="$warn  !! $lacking annexed file(s) below numcopies"
+    [ "$pin" != "${head:0:8}" ] && warn="$warn  (catalog pin differs)"
+    printf '%-10s %-9s %-9s %-11s %s\n' "$p" "$head" "$pin" "$date" "$locs$warn"
+  done
+}
+
+cmd_lost() {
+  local cat; cat=$(cat_path "$1"); local loc=$2 ds
+  for ds in $(local_datasets "$cat"); do
+    if annex_repos "$ds" | awk -F'\t' -v l="$loc" '$2==l && $3!="dead"{f=1} END{exit !f}'; then
+      git -C "$ds" annex dead "$loc" >/dev/null && log "marked $loc dead in ${ds#"$cat/"}"
+    fi
+    git -C "$ds" remote remove "$loc" 2>/dev/null || true
+  done
+}
+
+sub=${1:-}; shift || true
+case $sub in
+  new-catalog) cmd_new_catalog "$@";;
+  new-project) cmd_new_project "$@";;
+  join)        cmd_join "$@";;
+  apply)       cmd_apply "$@";;
+  attach)      cmd_attach "$@";;
+  attach-drive) cmd_attach_drive "$@";;
+  fetch)       cmd_fetch "$@";;
+  pull)        cmd_pull "$@";;
+  push)        cmd_push "$@";;
+  sync)        cmd_sync "$@";;
+  mount-hook)  cmd_mount_hook "$@";;
+  save)        cmd_save "$@";;
+  save-project) cmd_save_project "$@";;
+  report)      cmd_report "$@";;
+  lost)        cmd_lost "$@";;
+  *) sed -n '2,46p' "$0"; exit 2;;
+esac
