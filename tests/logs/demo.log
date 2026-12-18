@@ -95,6 +95,18 @@ usb-fat: notes photos thesis
 usb-blue
 usb-fat
 usb-fat branch: adjusted/master(unlocked)  crippledfs=true
+$ fo locations /tmp/fo-demo/laptop/catalog
+LOCATION       GROUP   WANTED              LAYOUT     PROJECTS
+laptop (here)  client  not largerthan=5MB  browsable  notes,photos,thesis,passwords
+server         backup  standard            browsable  notes,photos,thesis
+usb-blue       backup  standard            browsable  notes,photos,passwords
+usb-fat        backup  standard            browsable  notes,photos,thesis
+$ fo projects /tmp/fo-demo/usb-blue/catalog
+PROJECT    PLACED AT                       HERE       PRIVATE
+notes      laptop,server,usb-blue,usb-fat  installed  no
+photos     laptop,server,usb-blue,usb-fat  installed  no
+thesis     laptop,server,usb-fat           -          ?
+passwords  laptop,usb-blue                 installed  yes
 $ fo fetch /tmp/fo-demo/laptop/catalog server
 $ fo fetch /tmp/fo-demo/laptop/catalog usb-blue
 $ fo fetch /tmp/fo-demo/laptop/catalog usb-fat
@@ -103,13 +115,13 @@ $ fo fetch /tmp/fo-demo/laptop/catalog usb-fat
 $ fo apply /tmp/fo-demo/laptop/catalog
 photos content on laptop: 0 of 3
 $ fo report /tmp/fo-demo/laptop/catalog
-report from laptop, 2026-12-18T16:39:11Z   numcopies=2
+report from laptop, 2026-12-18T17:12:50Z   numcopies=2
 legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
 PROJECT    HEAD      PINNED    DATE        LOCATIONS
-notes      ce284720  ce284720  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
-photos     a1472947  a1472947  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
-thesis     d27e7cc3  d27e7cc3  2026-12-18   laptop+ server+ usb-fat+
-passwords  44638752  44638752  2026-12-18   laptop+ usb-blue+
+notes      0806119f  0806119f  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
+photos     f48f0b15  f48f0b15  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
+thesis     6bff501a  6bff501a  2026-12-18   laptop+ server+ usb-fat+
+passwords  b791f3f1  b791f3f1  2026-12-18   laptop+ usb-blue+
 
 ========== 3. eager pinning: edit on laptop, propagate everywhere (datalad save -r each time) ==========
 $ fo save /tmp/fo-demo/laptop/catalog notes: item 1
@@ -138,13 +150,13 @@ rc=1
 -- laptop sync = ff-pull projects + merge catalog, then push:
 $ fo sync /tmp/fo-demo/laptop/catalog usb-fat
 rc=0
-*   4226cf2 Merge remote-tracking branch 'usb-fat/master'
+*   b57326f Merge remote-tracking branch 'usb-fat/master'
 |\  
-| * 2fa1ea4 thesis: intro (server)
-* | 2271802 notes: eggs (laptop)
+| * cd9e3d4 thesis: intro (server)
+* | 21e4162 notes: eggs (laptop)
 |/  
-* 3e855cd notes: item 3
-* 1551cb8 notes: item 2
+* 458ca7b notes: item 3
+* 43a8d2a notes: item 2
 
 ========== 5. same project edited in sequence at two places, catalogs not synced in between ==========
 $ fo pull /tmp/fo-demo/server/catalog usb-fat
@@ -152,17 +164,17 @@ $ fo save /tmp/fo-demo/server/catalog notes: bread (server)
 $ fo save /tmp/fo-demo/laptop/catalog photos: readme (laptop)
 $ fo sync /tmp/fo-demo/server/catalog usb-fat
 $ fo sync /tmp/fo-demo/laptop/catalog usb-fat
-laptop catalog pins notes at: e68d2abf  notes HEAD: e68d2abf
+laptop catalog pins notes at: 2594d068  notes HEAD: 2594d068
 (git fast-forwarded the gitlink in the catalog merge; no conflict)
-*   1f5a497 Merge remote-tracking branch 'usb-fat/master'
+*   ce95aad Merge remote-tracking branch 'usb-fat/master'
 |\  
-| * 13e5afc notes: bread (server)
-* | 346c144 photos: readme (laptop)
+| * a8b515c notes: bread (server)
+* | e93ae66 photos: readme (laptop)
 |/  
-*   4226cf2 Merge remote-tracking branch 'usb-fat/master'
+*   b57326f Merge remote-tracking branch 'usb-fat/master'
 |\  
-| * 2fa1ea4 thesis: intro (server)
-* | 2271802 notes: eggs (laptop)
+| * cd9e3d4 thesis: intro (server)
+* | 21e4162 notes: eggs (laptop)
 |/  
 
 ========== 6. a project that really diverged: ff-only refuses, nothing is merged ==========
@@ -225,13 +237,13 @@ $ fo fetch /tmp/fo-demo/laptop/catalog server
 $ fo fetch /tmp/fo-demo/laptop/catalog usb-blue
 $ fo fetch /tmp/fo-demo/laptop/catalog usb-fat
 $ fo report /tmp/fo-demo/laptop/catalog
-report from laptop, 2026-12-18T16:40:32Z   numcopies=2
+report from laptop, 2026-12-18T17:14:10Z   numcopies=2
 legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
 PROJECT    HEAD      PINNED    DATE        LOCATIONS
-notes      4676932b  4676932b  2026-12-18   laptop+ server? usb-blue+ usb-fat?
-photos     49a10dff  49a10dff  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
-thesis     a0a7dd3c  a0a7dd3c  2026-12-18   laptop+ server+ usb-fat+
-passwords  44638752  44638752  2026-12-18   laptop+ usb-blue+
+notes      baa8e804  baa8e804  2026-12-18   laptop+ server? usb-blue+ usb-fat?
+photos     53bfd220  53bfd220  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
+thesis     03a538a4  03a538a4  2026-12-18   laptop+ server+ usb-fat+
+passwords  b791f3f1  b791f3f1  2026-12-18   laptop+ usb-blue+
 
 ========== 11. usb-blue is lost ==========
 $ fo lost /tmp/fo-demo/laptop/catalog usb-blue
@@ -240,34 +252,34 @@ fo: marked usb-blue dead in notes
 fo: marked usb-blue dead in photos
 fo: marked usb-blue dead in passwords
 $ fo report /tmp/fo-demo/laptop/catalog
-report from laptop, 2026-12-18T16:40:33Z   numcopies=2
+report from laptop, 2026-12-18T17:14:11Z   numcopies=2
 legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
 PROJECT    HEAD      PINNED    DATE        LOCATIONS
-notes      4676932b  4676932b  2026-12-18   laptop+ server? usb-blue! usb-fat?
-photos     49a10dff  49a10dff  2026-12-18   laptop+ server+ usb-blue! usb-fat+
-thesis     a0a7dd3c  a0a7dd3c  2026-12-18   laptop+ server+ usb-fat+
-passwords  44638752  44638752  2026-12-18   laptop+ usb-blue!  !! only 1 live copies of the history
+notes      baa8e804  baa8e804  2026-12-18   laptop+ server? usb-blue! usb-fat?
+photos     53bfd220  53bfd220  2026-12-18   laptop+ server+ usb-blue! usb-fat+
+thesis     03a538a4  03a538a4  2026-12-18   laptop+ server+ usb-fat+
+passwords  b791f3f1  b791f3f1  2026-12-18   laptop+ usb-blue!  !! only 1 live copies of the history
 -- photos content after the loss (numcopies=2 still met by server + usb-fat):
 whereis img1.jpg (2 copies) 
-  	0e76b179-2212-4205-a10d-924acb698d8e -- [usb-fat]
-  	e802aa2a-6352-46ef-90ae-b6f7cc4d695b -- [server]
+  	8ea73cb4-5011-41d1-960d-204041130644 -- [server]
+  	cd6a6bd2-1fa2-4fc4-b475-d728c7695d8a -- [usb-fat]
 ok
 -- the dead mark travels with the git-annex branch: server sees it after a fetch
 $ fo push /tmp/fo-demo/laptop/catalog server
 $ fo report /tmp/fo-demo/server/catalog
-report from server, 2026-12-18T16:40:38Z   numcopies=2
+report from server, 2026-12-18T17:14:16Z   numcopies=2
 legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
 PROJECT    HEAD      PINNED    DATE        LOCATIONS
-notes      4676932b  4676932b  2026-12-18   laptop? server+ usb-blue! usb-fat?
-photos     49a10dff  49a10dff  2026-12-18   laptop? server+ usb-blue! usb-fat+
-thesis     a0a7dd3c  a0a7dd3c  2026-12-18   laptop? server+ usb-fat+
-passwords  -         44638752  -           not installed here; placed at laptop,usb-blue
+notes      baa8e804  baa8e804  2026-12-18   laptop? server+ usb-blue! usb-fat?
+photos     53bfd220  53bfd220  2026-12-18   laptop? server+ usb-blue! usb-fat+
+thesis     03a538a4  03a538a4  2026-12-18   laptop? server+ usb-fat+
+passwords  -         b791f3f1  -           not installed here; placed at laptop,usb-blue
 
 ========== 12. exFAT costs ==========
-files on usb-fat: 855
+files on usb-fat: 849
 photos worktree bytes: 25165946
 photos annex objects:  25165824
-apparent total: 49.0 MiB   used on fs: 96160K
+apparent total: 49.0 MiB   used on fs: 95744K
 symlinks: 0
 
 ========== done ==========
