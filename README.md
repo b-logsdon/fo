@@ -13,9 +13,31 @@ Status: prototype. It has only been run in throwaway directories under `/tmp`.
 
 You need bash, git, python3, git-annex 10.20261208 or newer, and DataLad 1.8 or newer.
 
+Most current systems (Debian, Ubuntu, Fedora, Homebrew Python) refuse a plain `pip install` with an "externally managed environment" error (PEP 668). Install both tools as separate command-line apps instead, with either pipx or uv:
+
 ```sh
-pip install 'datalad>=1.8' 'git-annex>=10.20261208'
+# pipx (apt install pipx, brew install pipx, ...)
+pipx install 'datalad>=1.8'
+pipx install 'git-annex>=10.20261208'
+pipx ensurepath          # once, if ~/.local/bin isn't on PATH yet
+
+# or uv
+uv tool install 'datalad>=1.8'
+uv tool install 'git-annex>=10.20261208'
+uv tool update-shell     # once, if needed
 ```
+
+Both put `datalad`, `git-annex` and `git-annex-shell` in `~/.local/bin`, and `git annex` finds the binary there. DataLad calls git-annex through `PATH`, so the two don't need to share an environment. To upgrade later, run `pipx upgrade-all` or `uv tool upgrade --all`.
+
+Fallback without pipx or uv, using a dedicated virtual environment:
+
+```sh
+python3 -m venv ~/.local/share/fo-venv
+~/.local/share/fo-venv/bin/pip install 'datalad>=1.8' 'git-annex>=10.20261208'
+export PATH="$HOME/.local/share/fo-venv/bin:$PATH"   # add to your shell profile
+```
+
+Check the install with `git annex version` and `datalad --version`. Set `git config --global user.name` and `user.email` if you haven't, because DataLad warns without them.
 
 Install git-annex from the PyPI wheel or the upstream standalone build. Distribution packages are often far behind (Ubuntu 24.04 ships 10.20240129). Recent git-annex versions require `git annex verifyremote` for special remotes, so keep every location on the same recent version.
 
