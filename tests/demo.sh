@@ -40,8 +40,21 @@ run fo new-project "$L" notes
 run fo new-project "$L" photos
 run fo new-project "$L" thesis
 run fo new-project "$L" passwords --private
-printf 'laptop\tclient\tnot largerthan=5MB\nserver\tbackup\tstandard\nusb-blue\tbackup\tstandard\nusb-fat\tbackup\tstandard\n' >>"$L/.fo/locations.tsv"
-printf 'notes\tlaptop,server,usb-blue,usb-fat\nphotos\tlaptop,server,usb-blue,usb-fat\nthesis\tlaptop,server,usb-fat\npasswords\tlaptop,usb-blue\n' >>"$L/.fo/placement.tsv"
+run fo add-location "$L" laptop client 'not largerthan=5MB'
+run fo add-location "$L" server backup standard
+run fo add-location "$L" usb-blue backup standard
+run fo add-location "$L" usb-fat backup standard
+run fo place "$L" notes laptop,server,usb-blue,usb-fat
+run fo place "$L" photos laptop,server,usb-blue,usb-fat
+run fo place "$L" thesis laptop,server,usb-fat
+run fo place "$L" passwords laptop,usb-blue
+echo "-- input checks (each must fail):"
+run fo add-location "$L" usb-blue backup standard; echo "rc=$?"
+run fo add-location "$L" usb-red backups standard; echo "rc=$?"
+run fo add-location "$L" usb-red backup 'bogus=3'; echo "rc=$?"
+run fo place "$L" music laptop; echo "rc=$?"
+run fo place "$L" notes laptop,usb-red; echo "rc=$?"
+run fo place "$L" passwords --remove laptop,usb-blue; echo "rc=$?"
 echo "# Notes" >"$L/notes/todo.md"
 for i in 1 2 3; do head -c 8M /dev/urandom >"$L/photos/img$i.jpg"; done; echo "trip" >"$L/photos/README.txt"
 echo '\documentclass{article}' >"$L/thesis/main.tex"; head -c 300K /dev/urandom >"$L/thesis/figure.pdf"
@@ -124,13 +137,12 @@ echo "catalog commits added: $(( $(ncommits "$L") - c0 ));  server notes HEAD ==
 echo "but 'datalad status' in the catalog now shows the stale pin:"; git -C "$L" status --short
 echo "-- a brand-new location installs from the stale pin, then one ff-pull brings it current:"
 run fo join "$ROOT/new/catalog" newbox "$L" laptop
-printf 'newbox\tclient\tstandard\n' >>"$ROOT/new/catalog/.fo/locations.tsv"
-sed -i 's/^notes\t\(.*\)$/notes\t\1,newbox/' "$ROOT/new/catalog/.fo/placement.tsv"
+run fo add-location "$ROOT/new/catalog" newbox client standard
+run fo place "$ROOT/new/catalog" notes --add newbox
 run fo apply "$ROOT/new/catalog"
 echo "after install: $(git -C "$ROOT/new/catalog/notes" status -sb | head -1)"
 run fo pull "$ROOT/new/catalog" laptop
 echo "after pull:    $(git -C "$ROOT/new/catalog/notes" status -sb | head -1)"
-git -C "$ROOT/new/catalog" checkout -q -- .fo   # undo local placement edit
 rm -rf "$ROOT/new"
 
 step "9. drive mount hook: fetch only, worktrees untouched"

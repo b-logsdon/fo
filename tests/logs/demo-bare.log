@@ -5,8 +5,29 @@ usb-fat backing: exfat
 ========== 1. catalog with a layout column; usb-fat is bare, usb-blue browsable ==========
 $ fo new-catalog /tmp/fo-bare-demo/laptop/catalog laptop
 $ fo new-project /tmp/fo-bare-demo/laptop/catalog notes
+fo: registered notes; place it with: fo place /tmp/fo-bare-demo/laptop/catalog notes <loc1,loc2,...>
 $ fo new-project /tmp/fo-bare-demo/laptop/catalog photos
+fo: registered photos; place it with: fo place /tmp/fo-bare-demo/laptop/catalog photos <loc1,loc2,...>
 $ fo new-project /tmp/fo-bare-demo/laptop/catalog passwords --private
+fo: registered passwords; place it with: fo place /tmp/fo-bare-demo/laptop/catalog passwords <loc1,loc2,...>
+$ fo add-location /tmp/fo-bare-demo/laptop/catalog laptop client not largerthan=5MB
+fo: added laptop (client, browsable); place projects there with: fo place /tmp/fo-bare-demo/laptop/catalog <project> --add laptop
+$ fo add-location /tmp/fo-bare-demo/laptop/catalog server backup standard browsable
+fo: added server (backup, browsable); place projects there with: fo place /tmp/fo-bare-demo/laptop/catalog <project> --add server
+$ fo add-location /tmp/fo-bare-demo/laptop/catalog usb-blue backup standard
+fo: added usb-blue (backup, browsable); place projects there with: fo place /tmp/fo-bare-demo/laptop/catalog <project> --add usb-blue
+$ fo add-location /tmp/fo-bare-demo/laptop/catalog usb-fat backup standard bare
+fo: added usb-fat (backup, bare); place projects there with: fo place /tmp/fo-bare-demo/laptop/catalog <project> --add usb-fat
+$ fo add-location /tmp/fo-bare-demo/laptop/catalog newbox client standard
+fo: added newbox (client, browsable); place projects there with: fo place /tmp/fo-bare-demo/laptop/catalog <project> --add newbox
+$ fo place /tmp/fo-bare-demo/laptop/catalog notes laptop,server,usb-blue,usb-fat
+fo: notes now at: laptop,server,usb-blue,usb-fat  (sync the catalog, then run fo apply at each changed location)
+$ fo place /tmp/fo-bare-demo/laptop/catalog notes --add newbox
+fo: notes now at: laptop,server,usb-blue,usb-fat,newbox  (sync the catalog, then run fo apply at each changed location)
+$ fo place /tmp/fo-bare-demo/laptop/catalog photos laptop,server,usb-blue,usb-fat
+fo: photos now at: laptop,server,usb-blue,usb-fat  (sync the catalog, then run fo apply at each changed location)
+$ fo place /tmp/fo-bare-demo/laptop/catalog passwords laptop,usb-fat
+fo: passwords now at: laptop,usb-fat  (sync the catalog, then run fo apply at each changed location)
 $ fo save /tmp/fo-bare-demo/laptop/catalog initial content
 $ fo apply /tmp/fo-bare-demo/laptop/catalog
 # name	group	wanted	layout
@@ -47,8 +68,8 @@ usb-fat annex.crippledfilesystem: true
 photos annexed content on laptop originally: 24.0 MiB (3 x 8 MiB)
 usb-fat photos annex objects: 24.0 MiB
 usb-fat whole photos repo:    24.0 MiB
-usb-fat whole drive:          24.2 MiB   files: 361
-used on fs: 46144K
+usb-fat whole drive:          24.2 MiB   files: 393
+used on fs: 48064K
 usb-blue (browsable, ext4-like) photos: objects 24.0 MiB, worktree entries are symlinks: 3
 
 ========== 4. laptop and server attach both drives; server joins from the BARE drive ==========
@@ -70,7 +91,7 @@ usb-blue
 ========== 5. edit on laptop -> bare drive -> server (pull from bare) ==========
 $ fo save-project /tmp/fo-bare-demo/laptop/catalog notes notes: from laptop
 $ fo push /tmp/fo-bare-demo/laptop/catalog usb-fat
-bare drive notes HEAD: 35f97ca notes: from laptop
+bare drive notes HEAD: 5f7b090 notes: from laptop
 $ fo pull /tmp/fo-bare-demo/server/catalog usb-fat
 server notes: - from laptop
 
@@ -81,10 +102,10 @@ $ fo push /tmp/fo-bare-demo/server/catalog usb-fat
 $ fo pull /tmp/fo-bare-demo/laptop/catalog usb-blue
 laptop notes: - from server
 img4 copies: whereis img4.jpg (2 copies) 
-  	3033f8e8-63d4-4707-a02e-53b6ff1a2f09 -- server
-  	5febf2a4-3ae7-4424-886e-3aca363a98a6 -- [usb-blue]
+  	b29cfc2d-96db-4a94-84a1-c1bec5459daa -- server
+  	c6c2a4b1-5bb5-4f33-a531-419ced96faea -- [usb-blue]
 ok
-bare drive: catalog main 04e2d8d == server catalog 04e2d8d
+bare drive: catalog main 0244a49 == server catalog 0244a49
 
 ========== 7. diverged catalog pushed to a bare drive is refused (no worktree to merge in) ==========
 $ fo save /tmp/fo-bare-demo/server/catalog server repin
@@ -112,20 +133,20 @@ $ fo fetch /tmp/fo-bare-demo/laptop/catalog usb-fat
 $ fo apply /tmp/fo-bare-demo/laptop/catalog
 laptop holds 0 of 4 photos
 $ fo report /tmp/fo-bare-demo/laptop/catalog
-report from laptop, 2026-12-18T15:52:48Z   numcopies=2
+report from laptop, 2026-12-18T16:41:51Z   numcopies=2
 legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
 PROJECT    HEAD      PINNED    DATE        LOCATIONS
-notes      82bf93a5  82bf93a5  2026-12-18   laptop+ server? usb-blue? usb-fat+
-photos     108ad3ec  108ad3ec  2026-12-18   laptop+ server? usb-blue? usb-fat+
-passwords  a1150fcd  a1150fcd  2026-12-18   laptop+ usb-fat+
+notes      bf6167ea  bf6167ea  2026-12-18   laptop+ server? usb-blue? usb-fat+
+photos     0b211206  0b211206  2026-12-18   laptop+ server? usb-blue? usb-fat+
+passwords  36a218a5  36a218a5  2026-12-18   laptop+ usb-fat+
 -- report run ON the bare drive itself:
 $ fo report /tmp/fo-bare-demo/usb-fat-mnt/catalog.git
-report from usb-fat, 2026-12-18T15:52:49Z   numcopies=2
+report from usb-fat, 2026-12-18T16:41:52Z   numcopies=2
 legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
 PROJECT    HEAD      PINNED    DATE        LOCATIONS
-notes      82bf93a5  82bf93a5  2026-12-18   laptop? server? usb-blue? usb-fat+
-photos     108ad3ec  108ad3ec  2026-12-18   laptop? server? usb-blue? usb-fat+
-passwords  a1150fcd  a1150fcd  2026-12-18   laptop? usb-fat+
+notes      bf6167ea  bf6167ea  2026-12-18   laptop? server? usb-blue? usb-fat+
+photos     0b211206  0b211206  2026-12-18   laptop? server? usb-blue? usb-fat+
+passwords  36a218a5  36a218a5  2026-12-18   laptop? usb-fat+
 
 ========== 10. server is lost: copies still counted on bare + browsable drives ==========
 $ fo lost /tmp/fo-bare-demo/laptop/catalog server
@@ -133,15 +154,15 @@ fo: marked server dead in /tmp/fo-bare-demo/laptop/catalog
 fo: marked server dead in notes
 fo: marked server dead in photos
 $ fo report /tmp/fo-bare-demo/laptop/catalog
-report from laptop, 2026-12-18T15:52:50Z   numcopies=2
+report from laptop, 2026-12-18T16:41:53Z   numcopies=2
 legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
 PROJECT    HEAD      PINNED    DATE        LOCATIONS
-notes      82bf93a5  82bf93a5  2026-12-18   laptop+ server! usb-blue? usb-fat+
-photos     108ad3ec  108ad3ec  2026-12-18   laptop+ server! usb-blue? usb-fat+
-passwords  a1150fcd  a1150fcd  2026-12-18   laptop+ usb-fat+
+notes      bf6167ea  bf6167ea  2026-12-18   laptop+ server! usb-blue? usb-fat+
+photos     0b211206  0b211206  2026-12-18   laptop+ server! usb-blue? usb-fat+
+passwords  36a218a5  36a218a5  2026-12-18   laptop+ usb-fat+
 whereis img1.jpg (2 copies) 
-  	5febf2a4-3ae7-4424-886e-3aca363a98a6 -- [usb-blue]
-  	b8045d4a-81dd-4606-8552-13fdfc08fc8e -- [usb-fat]
+  	c6c2a4b1-5bb5-4f33-a531-419ced96faea -- [usb-blue]
+  	e5557b12-7f42-4c1c-86dd-c8a3db0326aa -- [usb-fat]
 ok
 
 ========== 11. guard: fetch/pull/push refuse to run on a bare location ==========
