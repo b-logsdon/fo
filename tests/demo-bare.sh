@@ -33,9 +33,15 @@ run fo new-catalog "$L" laptop
 run fo new-project "$L" notes
 run fo new-project "$L" photos
 run fo new-project "$L" passwords --private
-printf '# name\tgroup\twanted\tlayout\n' >"$L/.fo/locations.tsv"
-printf 'laptop\tclient\tnot largerthan=5MB\tbrowsable\nserver\tbackup\tstandard\tbrowsable\nusb-blue\tbackup\tstandard\tbrowsable\nusb-fat\tbackup\tstandard\tbare\nnewbox\tclient\tstandard\tbrowsable\n' >>"$L/.fo/locations.tsv"
-printf 'notes\tlaptop,server,usb-blue,usb-fat,newbox\nphotos\tlaptop,server,usb-blue,usb-fat\npasswords\tlaptop,usb-fat\n' >>"$L/.fo/placement.tsv"
+run fo add-location "$L" laptop client 'not largerthan=5MB'
+run fo add-location "$L" server backup standard browsable
+run fo add-location "$L" usb-blue backup standard
+run fo add-location "$L" usb-fat backup standard bare
+run fo add-location "$L" newbox client standard
+run fo place "$L" notes laptop,server,usb-blue,usb-fat
+run fo place "$L" notes --add newbox
+run fo place "$L" photos laptop,server,usb-blue,usb-fat
+run fo place "$L" passwords laptop,usb-fat
 echo "# Notes" >"$L/notes/todo.md"
 for i in 1 2 3; do head -c 8M /dev/urandom >"$L/photos/img$i.jpg"; done
 mkdir -p "$L/passwords/web"; head -c 600 /dev/urandom >"$L/passwords/web/bank.gpg"; echo FAKEKEYID >"$L/passwords/.gpg-id"

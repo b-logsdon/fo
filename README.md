@@ -86,10 +86,24 @@ Every command takes the local catalog path first (or `$FO_CATALOG`).
 | `fo push <cat> <peer>` | Push git history and the annexed data the peer wants |
 | `fo sync <cat> <peer>` | Pull, then push |
 | `fo mount-hook <cat> <mountpoint>` | What a drive-mount trigger may run: attach, fetch, and list what is new or diverged |
+| `fo add-location <cat> <name> <group> <wanted> [bare\|browsable]` | Register a location in `.fo/locations.tsv`. Refuses a duplicate or malformed name, a group that isn't a git-annex standard group, a wanted expression git-annex can't parse, and an unknown layout. Default layout is `browsable` |
+| `fo place <cat> <project> <loc1,loc2,...>` | Set where a project lives in `.fo/placement.tsv`. `--add` or `--remove` before the list edits the current placement instead. Refuses unregistered projects, unknown locations and an empty placement; warns below numcopies |
 | `fo save <cat> <message>` | `datalad save -r`, which re-pins every project in the catalog |
 | `fo save-project <cat> <project> <message>` | Commit one project without touching the catalog |
 | `fo report <cat>` | Per project: HEAD, catalog pin, last commit date, and which locations have it. Flags fewer than numcopies copies |
 | `fo lost <cat> <location>` | `git annex dead` in every dataset and remove the sibling |
+
+`add-location` and `place` commit only their `.fo/` file in the catalog (never `save -r`), so project pins stay as they are. They change nothing on disk: sync the catalog to the affected locations and run `fo apply` there. Run them on a browsable location.
+
+Adding a location, for example a new drive mounted at `/media/usb-red`:
+
+```sh
+fo add-location ~/catalog usb-red backup standard bare
+fo place ~/catalog notes --add usb-red
+fo join /media/usb-red/catalog.git usb-red ~/catalog laptop --drive
+fo apply /media/usb-red/catalog.git
+fo attach-drive ~/catalog /media/usb-red
+```
 
 Only `apply --remove` deletes data, and it keeps DataLad's availability checks. `fetch`, `pull` and `push` refuse to run on a bare location; run them from a browsable peer.
 

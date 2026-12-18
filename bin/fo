@@ -36,6 +36,11 @@
 #   fo push         <cat> <peer>                 (git + annexed data it wants)
 #   fo sync         <cat> <peer>                 (pull, then push)
 #   fo mount-hook   <cat> <mountpoint>           (attach-drive + fetch only)
+#   fo add-location <cat> <name> <group> <wanted> [bare|browsable]
+#                   (adds a line to .fo/locations.tsv and saves the catalog)
+#   fo place        <cat> <project> <loc1,loc2,...>     (replace the list)
+#   fo place        <cat> <project> --add|--remove <loc1,...>
+#                   (edits .fo/placement.tsv and saves the catalog only)
 #   fo save         <cat> <message>              (datalad save -r: re-pins catalog)
 #   fo save-project <cat> <project> <message>    (project only; catalog pin left stale)
 #   fo report       <cat>
@@ -99,7 +104,7 @@ cmd_new_catalog() {
   local path=$1 me=$2
   $DL create -c text2git "$path"
   mkdir -p "$path/.fo"
-  printf '# name\tgroup\twanted\n' >"$path/.fo/locations.tsv"
+  printf '# name\tgroup\twanted\tlayout\n' >"$path/.fo/locations.tsv"
   printf '# project\tlocations\n' >"$path/.fo/placement.tsv"
   printf 'numcopies=2\n' >"$path/.fo/settings"
   git -C "$path" config fo.location "$me"
@@ -116,6 +121,76 @@ cmd_new_project() {
     $DL save -d "$cat/$p" -m "fo: private project, nothing annexed"
   fi
   $DL save -d "$cat" -m "fo: register $p"
+  log "registered $p; place it with: fo place $cat $p <loc1,loc2,...>"
+}
+
+# ------------------------------------------------ catalog config editing
+# Both commands edit one .fo/ file and save only that file in the catalog
+# (never -r: project pins stay as they are, per lazy pinning).
+STD_GROUPS="client transfer backup incrementalbackup smallarchive archive full source manual public unwanted"
+valid_name() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [[ $1 != *.git ]] && [[ $1 != *..* ]]; }
+known_locations() { fofile "$1" locations.tsv | awk -F'\t' '!/^#/ && NF {print $1}'; }
+registered() { # registered <cat> <project>: a subdataset of the catalog
+  git -C "$1" config -f "$1/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null |
+    awk '{print $2}' | grep -qxF "$2"
+}
+edit_guard() {
+  is_bare "$1" && die "$1 is a bare location; edit the catalog on a browsable location"
+  [ -f "$1/.fo/$2" ] || die "$1/.fo/$2 not found; is $1 a catalog?"
+}
+save_fo() { # save_fo <cat> <file> <message>
+  $DL save -d "$1" -m "$3" "$1/.fo/$2"
+}
+
+cmd_add_location() {
+  [ $# -ge 4 ] && [ $# -le 5 ] || die "usage: fo add-location <cat> <name> <group> <wanted> [bare|browsable]"
+  local cat; cat=$(cat_path "$1"); local name=$2 group=$3 wanted=$4 layout=${5:-browsable} f
+  edit_guard "$cat" locations.tsv; f=$cat/.fo/locations.tsv
+  valid_name "$name" || die "bad location name '$name': use letters, digits, '.', '_' or '-', no spaces"
+  known_locations "$cat" | grep -qxF "$name" && die "location '$name' already exists"
+  case " $STD_GROUPS " in *" $group "*) ;; *) die "bad group '$group'; one of: $STD_GROUPS";; esac
+  case $layout in bare|browsable) ;; *) die "bad layout '$layout'; use bare or browsable";; esac
+  [[ $wanted == *[$'\t\n']* ]] && die "wanted expression must not contain tabs or newlines"
+  [ -n "$wanted" ] || die "wanted expression is empty (use 'standard' for the group's default)"
+  local rc=0; git -C "$cat" annex matchexpression "$wanted" --file=x --size=1 >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 42 ] && die "git-annex can't parse wanted expression '$wanted'"
+  [ -z "$(tail -c1 "$f")" ] || echo >>"$f"
+  printf '%s\t%s\t%s\t%s\n' "$name" "$group" "$wanted" "$layout" >>"$f"
+  save_fo "$cat" locations.tsv "fo: add location $name"
+  log "added $name ($group, $layout); place projects there with: fo place $cat <project> --add $name"
+}
+
+cmd_place() {
+  [ $# -ge 3 ] || die "usage: fo place <cat> <project> [--add|--remove] <loc1,loc2,...>"
+  local cat; cat=$(cat_path "$1"); local p=$2 mode=set f; shift 2
+  case $1 in --add) mode=add; shift;; --remove) mode=remove; shift;; esac
+  [ $# -eq 1 ] || die "usage: fo place <cat> <project> [--add|--remove] <loc1,loc2,...>"
+  edit_guard "$cat" placement.tsv; f=$cat/.fo/placement.tsv
+  registered "$cat" "$p" || die "'$p' is not a project registered in this catalog (fo new-project)"
+  [[ $1 == *[[:space:]]* ]] && die "location list must not contain spaces: '$1'"
+  local l given=() known; known=$(known_locations "$cat")
+  IFS=, read -r -a given <<<"$1"
+  [ ${#given[@]} -gt 0 ] || die "no locations given"
+  for l in "${given[@]}"; do
+    [ -n "$l" ] || die "empty name in location list '$1'"
+    grep -qxF "$l" <<<"$known" || die "unknown location '$l'; known: $(paste -sd' ' <<<"$known") (add one with fo add-location)"
+  done
+  local cur new; cur=$(holders "$cat" "$p" | grep -v '^$' || true)
+  case $mode in
+    set)    new=$(printf '%s\n' "${given[@]}");;
+    add)    new=$(printf '%s\n' $cur "${given[@]}");;
+    remove) new=$(grep -vxF -f <(printf '%s\n' "${given[@]}") <<<"$cur" || true);;
+  esac
+  new=$(awk 'NF && !seen[$0]++' <<<"$new" | paste -sd, -)
+  [ -n "$new" ] || die "that would place $p nowhere; keep at least one location"
+  if [ "$new" = "$(paste -sd, - <<<"$cur")" ]; then log "$p already placed at $new; nothing to do"; return 0; fi
+  local tmp; tmp=$(mktemp "$f.XXXXXX")
+  awk -F'\t' -v p="$p" -v n="$new" 'BEGIN{OFS="\t"} $1==p {if(!done){print p,n; done=1}; next} {print} END{if(!done) print p,n}' "$f" >"$tmp"
+  mv "$tmp" "$f"
+  save_fo "$cat" placement.tsv "fo: place $p at $new"
+  local cnt n; cnt=$(tr ',' '\n' <<<"$new" | wc -l); n=$(setting "$cat" numcopies 2)
+  [ "$cnt" -lt "$n" ] && log "WARNING: $p is placed at $cnt location(s), fewer than numcopies=$n"
+  log "$p now at: $new  (sync the catalog, then run fo apply at each changed location)"
 }
 
 cmd_join() { # clone a catalog to make a new location
@@ -382,7 +457,9 @@ case $sub in
   mount-hook)  cmd_mount_hook "$@";;
   save)        cmd_save "$@";;
   save-project) cmd_save_project "$@";;
+  add-location) cmd_add_location "$@";;
+  place)       cmd_place "$@";;
   report)      cmd_report "$@";;
   lost)        cmd_lost "$@";;
-  *) sed -n '2,46p' "$0"; exit 2;;
+  *) sed -n '2,/^set -euo/{/^set -euo/d;p}' "$0"; exit 2;;
 esac

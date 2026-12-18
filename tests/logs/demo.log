@@ -6,9 +6,48 @@ usb-fat backing: exfat
 ========== 1. catalog + 4 projects on the laptop ==========
 $ fo new-catalog /tmp/fo-demo/laptop/catalog laptop
 $ fo new-project /tmp/fo-demo/laptop/catalog notes
+fo: registered notes; place it with: fo place /tmp/fo-demo/laptop/catalog notes <loc1,loc2,...>
 $ fo new-project /tmp/fo-demo/laptop/catalog photos
+fo: registered photos; place it with: fo place /tmp/fo-demo/laptop/catalog photos <loc1,loc2,...>
 $ fo new-project /tmp/fo-demo/laptop/catalog thesis
+fo: registered thesis; place it with: fo place /tmp/fo-demo/laptop/catalog thesis <loc1,loc2,...>
 $ fo new-project /tmp/fo-demo/laptop/catalog passwords --private
+fo: registered passwords; place it with: fo place /tmp/fo-demo/laptop/catalog passwords <loc1,loc2,...>
+$ fo add-location /tmp/fo-demo/laptop/catalog laptop client not largerthan=5MB
+fo: added laptop (client, browsable); place projects there with: fo place /tmp/fo-demo/laptop/catalog <project> --add laptop
+$ fo add-location /tmp/fo-demo/laptop/catalog server backup standard
+fo: added server (backup, browsable); place projects there with: fo place /tmp/fo-demo/laptop/catalog <project> --add server
+$ fo add-location /tmp/fo-demo/laptop/catalog usb-blue backup standard
+fo: added usb-blue (backup, browsable); place projects there with: fo place /tmp/fo-demo/laptop/catalog <project> --add usb-blue
+$ fo add-location /tmp/fo-demo/laptop/catalog usb-fat backup standard
+fo: added usb-fat (backup, browsable); place projects there with: fo place /tmp/fo-demo/laptop/catalog <project> --add usb-fat
+$ fo place /tmp/fo-demo/laptop/catalog notes laptop,server,usb-blue,usb-fat
+fo: notes now at: laptop,server,usb-blue,usb-fat  (sync the catalog, then run fo apply at each changed location)
+$ fo place /tmp/fo-demo/laptop/catalog photos laptop,server,usb-blue,usb-fat
+fo: photos now at: laptop,server,usb-blue,usb-fat  (sync the catalog, then run fo apply at each changed location)
+$ fo place /tmp/fo-demo/laptop/catalog thesis laptop,server,usb-fat
+fo: thesis now at: laptop,server,usb-fat  (sync the catalog, then run fo apply at each changed location)
+$ fo place /tmp/fo-demo/laptop/catalog passwords laptop,usb-blue
+fo: passwords now at: laptop,usb-blue  (sync the catalog, then run fo apply at each changed location)
+-- input checks (each must fail):
+$ fo add-location /tmp/fo-demo/laptop/catalog usb-blue backup standard
+fo: location 'usb-blue' already exists
+rc=1
+$ fo add-location /tmp/fo-demo/laptop/catalog usb-red backups standard
+fo: bad group 'backups'; one of: client transfer backup incrementalbackup smallarchive archive full source manual public unwanted
+rc=1
+$ fo add-location /tmp/fo-demo/laptop/catalog usb-red backup bogus=3
+fo: git-annex can't parse wanted expression 'bogus=3'
+rc=1
+$ fo place /tmp/fo-demo/laptop/catalog music laptop
+fo: 'music' is not a project registered in this catalog (fo new-project)
+rc=1
+$ fo place /tmp/fo-demo/laptop/catalog notes laptop,usb-red
+fo: unknown location 'usb-red'; known: laptop server usb-blue usb-fat (add one with fo add-location)
+rc=1
+$ fo place /tmp/fo-demo/laptop/catalog passwords --remove laptop,usb-blue
+fo: that would place passwords nowhere; keep at least one location
+rc=1
 $ fo save /tmp/fo-demo/laptop/catalog initial content
 $ fo apply /tmp/fo-demo/laptop/catalog
 -- annexed vs git (passwords must be all-git):
@@ -16,11 +55,11 @@ notes: annexed=0 git=4
 photos: annexed=3 git=7
 thesis: annexed=1 git=5
 passwords: annexed=0 git=6
-# name	group	wanted
-laptop	client	not largerthan=5MB
-server	backup	standard
-usb-blue	backup	standard
-usb-fat	backup	standard
+# name	group	wanted	layout
+laptop	client	not largerthan=5MB	browsable
+server	backup	standard	browsable
+usb-blue	backup	standard	browsable
+usb-fat	backup	standard	browsable
 # project	locations
 notes	laptop,server,usb-blue,usb-fat
 photos	laptop,server,usb-blue,usb-fat
@@ -64,13 +103,13 @@ $ fo fetch /tmp/fo-demo/laptop/catalog usb-fat
 $ fo apply /tmp/fo-demo/laptop/catalog
 photos content on laptop: 0 of 3
 $ fo report /tmp/fo-demo/laptop/catalog
-report from laptop, 2026-12-18T15:49:36Z   numcopies=2
+report from laptop, 2026-12-18T16:39:11Z   numcopies=2
 legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
 PROJECT    HEAD      PINNED    DATE        LOCATIONS
-notes      01c5bf7a  01c5bf7a  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
-photos     3dec48fa  3dec48fa  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
-thesis     1ed2b8aa  1ed2b8aa  2026-12-18   laptop+ server+ usb-fat+
-passwords  539f48a9  539f48a9  2026-12-18   laptop+ usb-blue+
+notes      ce284720  ce284720  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
+photos     a1472947  a1472947  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
+thesis     d27e7cc3  d27e7cc3  2026-12-18   laptop+ server+ usb-fat+
+passwords  44638752  44638752  2026-12-18   laptop+ usb-blue+
 
 ========== 3. eager pinning: edit on laptop, propagate everywhere (datalad save -r each time) ==========
 $ fo save /tmp/fo-demo/laptop/catalog notes: item 1
@@ -99,13 +138,13 @@ rc=1
 -- laptop sync = ff-pull projects + merge catalog, then push:
 $ fo sync /tmp/fo-demo/laptop/catalog usb-fat
 rc=0
-*   c1e5ed9 Merge remote-tracking branch 'usb-fat/master'
+*   4226cf2 Merge remote-tracking branch 'usb-fat/master'
 |\  
-| * f9d3784 thesis: intro (server)
-* | 445067d notes: eggs (laptop)
+| * 2fa1ea4 thesis: intro (server)
+* | 2271802 notes: eggs (laptop)
 |/  
-* 2d658e2 notes: item 3
-* ddf0899 notes: item 2
+* 3e855cd notes: item 3
+* 1551cb8 notes: item 2
 
 ========== 5. same project edited in sequence at two places, catalogs not synced in between ==========
 $ fo pull /tmp/fo-demo/server/catalog usb-fat
@@ -113,17 +152,17 @@ $ fo save /tmp/fo-demo/server/catalog notes: bread (server)
 $ fo save /tmp/fo-demo/laptop/catalog photos: readme (laptop)
 $ fo sync /tmp/fo-demo/server/catalog usb-fat
 $ fo sync /tmp/fo-demo/laptop/catalog usb-fat
-laptop catalog pins notes at: c0da552f  notes HEAD: c0da552f
+laptop catalog pins notes at: e68d2abf  notes HEAD: e68d2abf
 (git fast-forwarded the gitlink in the catalog merge; no conflict)
-*   cf39c30 Merge remote-tracking branch 'usb-fat/master'
+*   1f5a497 Merge remote-tracking branch 'usb-fat/master'
 |\  
-| * 3cf6425 notes: bread (server)
-* | 4dbee45 photos: readme (laptop)
+| * 13e5afc notes: bread (server)
+* | 346c144 photos: readme (laptop)
 |/  
-*   c1e5ed9 Merge remote-tracking branch 'usb-fat/master'
+*   4226cf2 Merge remote-tracking branch 'usb-fat/master'
 |\  
-| * f9d3784 thesis: intro (server)
-* | 445067d notes: eggs (laptop)
+| * 2fa1ea4 thesis: intro (server)
+* | 2271802 notes: eggs (laptop)
 |/  
 
 ========== 6. a project that really diverged: ff-only refuses, nothing is merged ==========
@@ -160,6 +199,10 @@ but 'datalad status' in the catalog now shows the stale pin:
  M notes
 -- a brand-new location installs from the stale pin, then one ff-pull brings it current:
 $ fo join /tmp/fo-demo/new/catalog newbox /tmp/fo-demo/laptop/catalog laptop
+$ fo add-location /tmp/fo-demo/new/catalog newbox client standard
+fo: added newbox (client, browsable); place projects there with: fo place /tmp/fo-demo/new/catalog <project> --add newbox
+$ fo place /tmp/fo-demo/new/catalog notes --add newbox
+fo: notes now at: laptop,server,usb-blue,usb-fat,newbox  (sync the catalog, then run fo apply at each changed location)
 $ fo apply /tmp/fo-demo/new/catalog
 fo: install notes (from laptop)
 after install: ## master...laptop/master [behind 3]
@@ -182,13 +225,13 @@ $ fo fetch /tmp/fo-demo/laptop/catalog server
 $ fo fetch /tmp/fo-demo/laptop/catalog usb-blue
 $ fo fetch /tmp/fo-demo/laptop/catalog usb-fat
 $ fo report /tmp/fo-demo/laptop/catalog
-report from laptop, 2026-12-18T15:51:20Z   numcopies=2
+report from laptop, 2026-12-18T16:40:32Z   numcopies=2
 legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
 PROJECT    HEAD      PINNED    DATE        LOCATIONS
-notes      d0ddbb5c  d0ddbb5c  2026-12-18   laptop+ server? usb-blue+ usb-fat?
-photos     785df678  785df678  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
-thesis     05f6464b  05f6464b  2026-12-18   laptop+ server+ usb-fat+
-passwords  539f48a9  539f48a9  2026-12-18   laptop+ usb-blue+
+notes      4676932b  4676932b  2026-12-18   laptop+ server? usb-blue+ usb-fat?
+photos     49a10dff  49a10dff  2026-12-18   laptop+ server+ usb-blue+ usb-fat+
+thesis     a0a7dd3c  a0a7dd3c  2026-12-18   laptop+ server+ usb-fat+
+passwords  44638752  44638752  2026-12-18   laptop+ usb-blue+
 
 ========== 11. usb-blue is lost ==========
 $ fo lost /tmp/fo-demo/laptop/catalog usb-blue
@@ -197,34 +240,34 @@ fo: marked usb-blue dead in notes
 fo: marked usb-blue dead in photos
 fo: marked usb-blue dead in passwords
 $ fo report /tmp/fo-demo/laptop/catalog
-report from laptop, 2026-12-18T15:51:23Z   numcopies=2
+report from laptop, 2026-12-18T16:40:33Z   numcopies=2
 legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
 PROJECT    HEAD      PINNED    DATE        LOCATIONS
-notes      d0ddbb5c  d0ddbb5c  2026-12-18   laptop+ server? usb-blue! usb-fat?
-photos     785df678  785df678  2026-12-18   laptop+ server+ usb-blue! usb-fat+
-thesis     05f6464b  05f6464b  2026-12-18   laptop+ server+ usb-fat+
-passwords  539f48a9  539f48a9  2026-12-18   laptop+ usb-blue!  !! only 1 live copies of the history
+notes      4676932b  4676932b  2026-12-18   laptop+ server? usb-blue! usb-fat?
+photos     49a10dff  49a10dff  2026-12-18   laptop+ server+ usb-blue! usb-fat+
+thesis     a0a7dd3c  a0a7dd3c  2026-12-18   laptop+ server+ usb-fat+
+passwords  44638752  44638752  2026-12-18   laptop+ usb-blue!  !! only 1 live copies of the history
 -- photos content after the loss (numcopies=2 still met by server + usb-fat):
 whereis img1.jpg (2 copies) 
-  	33e0973e-f58b-4bd7-aa67-b68631bb3592 -- [usb-fat]
-  	7d0caa39-b1f8-4891-8b5c-8e4a37539698 -- [server]
+  	0e76b179-2212-4205-a10d-924acb698d8e -- [usb-fat]
+  	e802aa2a-6352-46ef-90ae-b6f7cc4d695b -- [server]
 ok
 -- the dead mark travels with the git-annex branch: server sees it after a fetch
 $ fo push /tmp/fo-demo/laptop/catalog server
 $ fo report /tmp/fo-demo/server/catalog
-report from server, 2026-12-18T15:51:28Z   numcopies=2
+report from server, 2026-12-18T16:40:38Z   numcopies=2
 legend: name+ = has this HEAD (or newer)   name? = last known state is older/unknown   name! = dead
 PROJECT    HEAD      PINNED    DATE        LOCATIONS
-notes      d0ddbb5c  d0ddbb5c  2026-12-18   laptop? server+ usb-blue! usb-fat?
-photos     785df678  785df678  2026-12-18   laptop? server+ usb-blue! usb-fat+
-thesis     05f6464b  05f6464b  2026-12-18   laptop? server+ usb-fat+
-passwords  -         539f48a9  -           not installed here; placed at laptop,usb-blue
+notes      4676932b  4676932b  2026-12-18   laptop? server+ usb-blue! usb-fat?
+photos     49a10dff  49a10dff  2026-12-18   laptop? server+ usb-blue! usb-fat+
+thesis     a0a7dd3c  a0a7dd3c  2026-12-18   laptop? server+ usb-fat+
+passwords  -         44638752  -           not installed here; placed at laptop,usb-blue
 
 ========== 12. exFAT costs ==========
-files on usb-fat: 825
+files on usb-fat: 855
 photos worktree bytes: 25165946
 photos annex objects:  25165824
-apparent total: 49.0 MiB   used on fs: 94944K
+apparent total: 49.0 MiB   used on fs: 96160K
 symlinks: 0
 
 ========== done ==========
