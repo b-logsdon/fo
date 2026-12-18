@@ -43,6 +43,8 @@
 #                   (edits .fo/placement.tsv and saves the catalog only)
 #   fo save         <cat> <message>              (datalad save -r: re-pins catalog)
 #   fo save-project <cat> <project> <message>    (project only; catalog pin left stale)
+#   fo projects     <cat>        (placement, installed here?, private?)
+#   fo locations    <cat>        (group, wanted, layout, projects placed there)
 #   fo report       <cat>
 #   fo lost         <cat> <location-name>        (git annex dead everywhere)
 #
@@ -140,6 +142,49 @@ edit_guard() {
 }
 save_fo() { # save_fo <cat> <file> <message>
   $DL save -d "$1" -m "$3" "$1/.fo/$2"
+}
+
+# ------------------------------------------------ listing (read-only)
+registered_list() { # every project subdataset of the catalog, from .gitmodules
+  fofile_root "$1" .gitmodules | git config -f /dev/stdin --get-regexp '^submodule\..*\.path$' 2>/dev/null | awk '{print $2}'
+}
+fofile_root() { # like fofile, for a file at the catalog root
+  if [ -f "$1/$2" ]; then cat "$1/$2"; else git -C "$1" show "HEAD:$2" 2>/dev/null; fi
+}
+is_private() { # yes / no / ? (? = not installed here, can't tell)
+  installed "$1" "$2" || { echo "?"; return; }
+  local pp; pp=$(proj_path "$1" "$2")
+  if fofile_root "$pp" .gitattributes | grep -qE '^\*[[:space:]]+annex\.largefiles=nothing'; then echo yes; else echo no; fi
+}
+tabulate() { # align tab-separated columns (portable; no column(1) needed)
+  awk -F'\t' '{ for (i=1;i<=NF;i++) { c[NR,i]=$i; if (length($i)>w[i]) w[i]=length($i) } n[NR]=NF }
+    END { for (r=1;r<=NR;r++) { l=""; for (i=1;i<=n[r];i++) l = l (i<n[r] ? sprintf("%-" w[i]+2 "s", c[r,i]) : c[r,i]); print l } }'
+}
+
+cmd_projects() {
+  local cat; cat=$(cat_path "$1"); local me p at inst
+  me=$(git -C "$cat" config --get fo.location || echo "")
+  { printf 'PROJECT\tPLACED AT\tHERE\tPRIVATE\n'
+    for p in $( { projects "$cat"; registered_list "$cat"; } | awk '!seen[$0]++'); do
+      at=$(holders "$cat" "$p" | paste -sd, -); [ -n "$at" ] || at="(not placed)"
+      if installed "$cat" "$p"; then inst=installed
+      elif [ -n "$me" ] && holds "$cat" "$p" "$me"; then inst="placed, not installed"
+      else inst=-; fi
+      printf '%s\t%s\t%s\t%s\n' "$p" "$at" "$inst" "$(is_private "$cat" "$p")"
+    done; } | tabulate
+}
+
+cmd_locations() {
+  local cat; cat=$(cat_path "$1"); local me name group wanted layout held p
+  me=$(git -C "$cat" config --get fo.location || echo "")
+  { printf 'LOCATION\tGROUP\tWANTED\tLAYOUT\tPROJECTS\n'
+    while IFS=$'\t' read -r name group wanted layout; do
+      case $name in ''|'#'*) continue;; esac
+      held=""; for p in $(projects "$cat"); do holds "$cat" "$p" "$name" && held="$held,$p"; done
+      held=${held#,}
+      printf '%s\t%s\t%s\t%s\t%s\n' "$name$( [ "$name" = "$me" ] && echo ' (here)')" \
+        "${group:--}" "${wanted:-standard}" "${layout:-browsable}" "${held:--}"
+    done < <(fofile "$cat" locations.tsv); } | tabulate
 }
 
 cmd_add_location() {
@@ -459,6 +504,8 @@ case $sub in
   save-project) cmd_save_project "$@";;
   add-location) cmd_add_location "$@";;
   place)       cmd_place "$@";;
+  projects)    cmd_projects "$@";;
+  locations)   cmd_locations "$@";;
   report)      cmd_report "$@";;
   lost)        cmd_lost "$@";;
   *) sed -n '2,/^set -euo/{/^set -euo/d;p}' "$0"; exit 2;;

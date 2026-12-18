@@ -78,6 +78,8 @@ run fo attach "$S" usb-fat "$F"
 for c in "$S" "$B" "$F"; do echo "$(git -C "$c" config fo.location): $(cd "$c" && for p in notes photos thesis passwords; do [ -e $p/.git ] && printf '%s ' $p; done)"; done
 echo ".location-id files:"; cat "$ROOT/usb-blue/.location-id" "$FATMNT/.location-id"
 echo "usb-fat branch: $(git -C "$F" branch --show-current)  crippledfs=$(git -C "$F" config annex.crippledfilesystem)"
+run fo locations "$L"
+run fo projects "$B"
 for peer in server usb-blue usb-fat; do run fo fetch "$L" $peer; done
 step "2b. laptop now drops big photos (client wants not largerthan=5MB; 3 other copies exist)"
 run fo apply "$L"

@@ -54,6 +54,7 @@ run fo join "$F" usb-fat "$L" laptop --drive
 run fo apply "$F"
 run fo join "$B" usb-blue "$L" laptop --drive
 run fo apply "$B"
+run fo projects "$F"
 echo "usb-fat top level: $(ls -A "$FATMNT" | tr '\n' ' ')"
 echo "usb-fat projects:  $(ls "$FATMNT/projects" | tr '\n' ' ')"
 echo "usb-fat catalog is bare: $(git -C "$F" rev-parse --is-bare-repository)  photos bare: $(git -C "$FATMNT/projects/photos.git" rev-parse --is-bare-repository)"

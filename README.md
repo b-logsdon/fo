@@ -90,6 +90,8 @@ Every command takes the local catalog path first (or `$FO_CATALOG`).
 | `fo place <cat> <project> <loc1,loc2,...>` | Set where a project lives in `.fo/placement.tsv`. `--add` or `--remove` before the list edits the current placement instead. Refuses unregistered projects, unknown locations and an empty placement; warns below numcopies |
 | `fo save <cat> <message>` | `datalad save -r`, which re-pins every project in the catalog |
 | `fo save-project <cat> <project> <message>` | Commit one project without touching the catalog |
+| `fo projects <cat>` | List every project: where it is placed, whether it is installed here, and whether it is private (`?` when not installed here). Registered but unplaced projects show `(not placed)` |
+| `fo locations <cat>` | List every location: group, wanted expression, layout and the projects placed there. `(here)` marks this location |
 | `fo report <cat>` | Per project: HEAD, catalog pin, last commit date, and which locations have it. Flags fewer than numcopies copies |
 | `fo lost <cat> <location>` | `git annex dead` in every dataset and remove the sibling |
 
